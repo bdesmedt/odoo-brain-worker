@@ -9,15 +9,96 @@ function parseJsonSafe(raw) {
   }
 }
 
+async function callOpenAi({ apiKey, system, prompt, images = [], maxTokens = 3500, tool = null }) {
+  const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const endpoint = `${baseUrl}/chat/completions`;
+  const candidateModels = [process.env.OPENAI_MODEL, 'gpt-4.1', 'gpt-4o'].filter(Boolean);
+
+  const userContent =
+    Array.isArray(images) && images.length > 0
+      ? [
+          ...images.slice(0, 4).map((img) => ({
+            type: 'image_url',
+            image_url: {
+              url: `data:${img.media_type};base64,${img.data}`,
+              detail: 'high'
+            }
+          })),
+          { type: 'text', text: prompt }
+        ]
+      : prompt;
+
+  let lastErr = null;
+  for (const model of candidateModels) {
+    const useCompletionTokens = baseUrl.includes('api.openai.com') || /^(gpt-5|o[134])/i.test(model);
+    const body = {
+      model,
+      ...(useCompletionTokens ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: userContent }
+      ]
+    };
+    if (tool) {
+      body.tools = [
+        {
+          type: 'function',
+          function: {
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.input_schema
+          }
+        }
+      ];
+      body.tool_choice = { type: 'function', function: { name: tool.name } };
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(body)
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const msg = data.choices?.[0]?.message;
+      if (tool) {
+        const tc = (msg?.tool_calls || []).find((c) => c.function?.name === tool.name);
+        if (tc?.function?.arguments) {
+          return typeof tc.function.arguments === 'string'
+            ? JSON.parse(tc.function.arguments)
+            : tc.function.arguments;
+        }
+      }
+      return msg?.content || '';
+    }
+
+    const errText = await res.text();
+    lastErr = new Error(`OpenAI API error (${res.status}, ${model}): ${errText.slice(0, 250)}`);
+    if (res.status !== 400 && res.status !== 404) throw lastErr;
+  }
+
+  throw lastErr || new Error('OpenAI API request failed');
+}
+
 export async function callAi({ system, prompt, images = [], maxTokens = 3500, tool = null }) {
   const langdockKey = process.env.LANGDOCK_API_KEY;
   const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const openaiKey = process.env.OPENAI_API_KEY;
+  const preferred = String(process.env.AI_PROVIDER || '').trim().toLowerCase();
 
-  if (!langdockKey && !anthropicKey) {
-    throw new Error('Configure either LANGDOCK_API_KEY or ANTHROPIC_API_KEY in .env');
+  if (!langdockKey && !anthropicKey && !openaiKey) {
+    throw new Error('Configure LANGDOCK_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY in .env');
   }
 
-  const isLangdock = Boolean(langdockKey);
+  if ((preferred === 'openai' && openaiKey) || (!langdockKey && !anthropicKey && openaiKey)) {
+    return callOpenAi({ apiKey: openaiKey, system, prompt, images, maxTokens, tool });
+  }
+
+  const isLangdock = preferred === 'anthropic' ? false : Boolean(langdockKey);
   const region = process.env.LANGDOCK_REGION || 'eu';
   const endpoint = isLangdock
     ? `https://api.langdock.com/anthropic/${region}/v1/messages`

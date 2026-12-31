@@ -16,7 +16,7 @@ flowchart LR
     IN2["Mobile Note & Photos (/app)<br/>or iPhone Shortcut"] --> INBOX
     IN3["Tag 'To Brain'<br/>in another Project"] --> INBOX
 
-    INBOX --> AI["AI Worker (Claude Vision / Langdock EU)<br/>Reads PDFs, Excels & WhatsApp screenshots,<br/>detects client, checks conflicts, drafts actions"]
+    INBOX --> AI["AI Worker (Claude / OpenAI / Langdock EU)<br/>Reads PDFs, Excels & WhatsApp screenshots,<br/>detects client, checks conflicts, drafts actions"]
     AI --> REV["👀 Review<br/>(nothing written yet!)"]
     REV -->|1-tap approve| APP["✅ Approved / 📁 Documents Only"]
     APP --> OUT1["Odoo Knowledge<br/>(Append newest-first or New Article)"]
@@ -38,7 +38,7 @@ flowchart LR
   - 🟡 `Action: Draft Quotation` — prepares a `draft` `sale.order` using your Odoo products (never sent automatically).
   - 🩷 `Action: Reminder` — schedules a `mail.activity` (To-Do, Call, Email, Meeting) on the assigned colleague's Odoo clock.
 - **Cross-platform mobile capture (`/app` & `POST /note`):** works on **iOS and Android** via a built-in mobile web page (Add to Home Screen) or an Apple Shortcut.
-- **EU-ready & provider-flexible:** supports **Langdock EU** or **Anthropic API** directly, using Anthropic's structured `tool_choice` output.
+- **EU-ready & provider-flexible:** supports **Langdock EU**, **Anthropic (Claude)**, or **OpenAI** (plus any OpenAI-compatible endpoint via `OPENAI_BASE_URL`) out of the box — all with structured tool calling and Vision for screenshots.
 
 ---
 
@@ -48,7 +48,7 @@ flowchart LR
 - **Odoo 19 or Odoo 20** (Enterprise / Odoo.sh / Online with the modern `/json/2/` Bearer API, Knowledge, and Documents apps — no legacy XML-RPC/JSON-RPC!)
 - An **Odoo API Key** (create a dedicated bot user like `AI Assistant` under *My Profile → Account Security → New API Key*; on **Odoo 20**, ensure the **`rpc` scope** is enabled)
 - **Node.js 22+**
-- Either a **Langdock EU API Key** or an **Anthropic API Key**
+- Either a **Langdock EU**, **Anthropic**, or **OpenAI API Key**
 
 ### 1. Install & configure
 ```bash
@@ -58,7 +58,7 @@ npm install
 cp .env.example .env
 ```
 
-Fill in `ODOO_URL`, `ODOO_API_KEY`, and either `LANGDOCK_API_KEY` or `ANTHROPIC_API_KEY` in `.env`.
+Fill in `ODOO_URL`, `ODOO_API_KEY`, and one AI provider key (`LANGDOCK_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`) in `.env`.
 
 ### 2. Provision the Kanban board & tags in Odoo
 ```bash
@@ -115,7 +115,7 @@ Prefer not to manage hosting, API keys, or Odoo Knowledge/Documents setup yourse
 
 ## Security & privacy notes
 
-- **No training on client data:** works cleanly with EU-hosted Langdock or commercial Anthropic API terms.
+- **No training on client data:** works cleanly with EU-hosted Langdock, commercial Anthropic API, or OpenAI API terms.
 - **Dedicated Odoo user:** recommended to run with a dedicated `AI` user in Odoo so all Knowledge edits, documents, and chatter logs are cleanly attributed.
 - **Zero-guess tenant safety:** if the AI cannot confidently match a client, it marks the proposal `UNKNOWN` and refuses to publish until a human fills in the target code.
 
