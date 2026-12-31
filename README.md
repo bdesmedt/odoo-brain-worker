@@ -1,6 +1,6 @@
 # Odoo Brain Worker
 
-> **Turn your existing Odoo 19 Knowledge & Documents into an AI-powered company Brain — with zero extra apps and full human-in-the-loop control.**
+> **Turn your existing Odoo 19 & 20 Knowledge & Documents into an AI-powered company Brain — with zero extra apps and full human-in-the-loop control.**
 
 Built in production by [FID Finance](https://www.fidfinance.nl) as an open-source alternative to buying yet another standalone "AI Knowledge Base" tool when your team already lives in Odoo.
 
@@ -8,7 +8,7 @@ Built in production by [FID Finance](https://www.fidfinance.nl) as an open-sourc
 
 ## Why this exists
 
-Most company knowledge gets trapped in email threads, PDF contracts, Excel sheets, and people's heads. Instead of forcing colleagues into another standalone AI app, **Odoo Brain Worker** is a lightweight, invisible Node.js background service that bridges **Email & Mobile Voice Notes → Odoo 19 Knowledge, Documents, Tasks, Draft Quotations & Reminders**.
+Most company knowledge gets trapped in email threads, PDF contracts, Excel sheets, and people's heads. Instead of forcing colleagues into another standalone AI app, **Odoo Brain Worker** is a lightweight, invisible Node.js background service that bridges **Email & Mobile Voice Notes → Odoo 19 & 20 Knowledge, Documents, Tasks, Draft Quotations & Reminders**.
 
 ```mermaid
 flowchart LR
@@ -45,8 +45,8 @@ flowchart LR
 ## Quick start (5 minutes)
 
 ### Prerequisites
-- **Odoo 19** (Enterprise/Odoo.sh/Online with the `/json/2/` Bearer API, Knowledge, and Documents apps)
-- An **Odoo API Key** (create a dedicated bot user like `AI Assistant` under *My Profile → Account Security → New API Key*)
+- **Odoo 19 or Odoo 20** (Enterprise / Odoo.sh / Online with the modern `/json/2/` Bearer API, Knowledge, and Documents apps — no legacy XML-RPC/JSON-RPC!)
+- An **Odoo API Key** (create a dedicated bot user like `AI Assistant` under *My Profile → Account Security → New API Key*; on **Odoo 20**, ensure the **`rpc` scope** is enabled)
 - **Node.js 22+**
 - Either a **Langdock EU API Key** or an **Anthropic API Key**
 

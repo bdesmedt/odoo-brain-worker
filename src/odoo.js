@@ -34,9 +34,28 @@ export async function odooCall(model, method, body = {}) {
 
   if (!res.ok) {
     const msg = typeof data === 'object' && data?.message ? data.message : String(data).slice(0, 300);
-    throw new Error(`Odoo API error (${res.status}) on ${model}/${method}: ${msg}`);
+    const scopeHint =
+      res.status === 401 || res.status === 403
+        ? ' (On Odoo 20, verify your API key was created with the `rpc` scope enabled.)'
+        : '';
+    throw new Error(`Odoo API error (${res.status}) on ${model}/${method}: ${msg}${scopeHint}`);
   }
   return data;
+}
+
+export function toAbsoluteOdooUrl(urlOrPath) {
+  if (!urlOrPath) return getOdooUrl();
+  if (/^https?:\/\//i.test(urlOrPath)) return urlOrPath;
+  return `${getOdooUrl()}${urlOrPath.startsWith('/') ? '' : '/'}${urlOrPath}`;
+}
+
+export function normalizeBase64(val) {
+  if (!val) return null;
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object') {
+    return val.data || val.datas || val.base64 || val.raw || null;
+  }
+  return null;
 }
 
 export function searchRead(model, domain = [], fields = ['id', 'name'], { limit = 50, order = 'id desc' } = {}) {

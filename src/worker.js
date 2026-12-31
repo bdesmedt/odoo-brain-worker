@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { extractText } from 'unpdf';
 import * as XLSX from 'xlsx';
-import { createRecords, getOdooUrl, postHtmlNote, searchRead, writeRecords } from './odoo.js';
+import { createRecords, getOdooUrl, normalizeBase64, postHtmlNote, searchRead, toAbsoluteOdooUrl, writeRecords } from './odoo.js';
 import { detectArticleConflict, extractInboxProposal } from './ai.js';
 import { renderMobileAppHtml } from './mobile-app.js';
 
@@ -242,7 +242,9 @@ async function fetchTaskAttachments(taskId) {
     ['id', 'name', 'datas', 'mimetype', 'file_size'],
     { limit: 30 }
   );
-  return all.filter((att) => att.datas && !isSignatureImage(att));
+  return all
+    .map((att) => ({ ...att, datas: normalizeBase64(att.datas) }))
+    .filter((att) => att.datas && !isSignatureImage(att));
 }
 
 // ---------- DYNAMIC ODOO METADATA CACHES ----------
@@ -721,10 +723,10 @@ async function publishApproved() {
           });
           const docId = Array.isArray(dIds) ? dIds[0] : dIds;
           const [rec] = await searchRead('documents.document', [['id', '=', docId]], ['id', 'access_url'], { limit: 1 });
-          files.push({ id: docId, name: att.name, url: rec?.access_url || `${odooUrl}/odoo/documents` });
+          files.push({ id: docId, name: att.name, url: toAbsoluteOdooUrl(rec?.access_url || '/odoo/documents') });
         }
         const [fRec] = await searchRead('documents.document', [['id', '=', destId]], ['id', 'access_url'], { limit: 1 });
-        savedDocs = { id: destId, label: destLabel, url: fRec?.access_url || `${odooUrl}/odoo/documents`, files };
+        savedDocs = { id: destId, label: destLabel, url: toAbsoluteOdooUrl(fRec?.access_url || '/odoo/documents'), files };
       }
     }
 

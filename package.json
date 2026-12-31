@@ -1,7 +1,7 @@
 {
   "name": "odoo-brain-worker",
   "version": "1.0.0",
-  "description": "Lightweight human-in-the-loop AI Brain worker for Odoo 19 (Knowledge, Documents, Tasks, Draft Quotations & Reminders)",
+  "description": "Lightweight human-in-the-loop AI Brain worker for Odoo 19 & 20 (Knowledge, Documents, Tasks, Draft Quotations & Reminders)",
   "type": "module",
   "license": "MIT",
   "scripts": {
