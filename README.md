@@ -81,6 +81,38 @@ Or deploy the included `Dockerfile` directly on **Railway (EU West)**, DigitalOc
 
 ---
 
+## Mobile capture: iPhone Shortcut (1-tap / Siri) & Android/iOS `/app`
+
+### Option A — Works on both Android & iPhone (zero setup)
+Open `https://<your-worker-url>/app` in **Chrome (Android)** or **Safari (iPhone)**, tap **Add to Home Screen**, enter your name and `NOTE_API_TOKEN` once, and dictate or type notes straight into your Odoo Brain Inbox.
+
+### Option B — Native iPhone Shortcut (handsfree with Siri or Action Button)
+Dictate notes in 1 second from your Lock Screen, iPhone Action Button, or handsfree in the car (*"Hey Siri, Odoo Brain Note"*):
+
+1. Open the Apple **Shortcuts** app → tap **`+`** → name it **Odoo Brain Note**.
+2. Add action **Dictate Text** *(set Stop Listening to **On Tap** so it doesn't cut you off mid-sentence)*.
+3. Add action **Get Contents of URL**:
+   - Clear the auto-linked variable in the URL field (long-press → **Clear**), then paste `https://<your-worker-url>/note`.
+   - Expand options (`>`):
+     - **Method:** `POST`
+     - **Headers:** add key `x-brain-token` with your `NOTE_API_TOKEN`.
+     - **Request Body:** switch from `JSON` to **File** → tap **Choose Variable** → select **Dictated Text** *(plain text is accepted automatically — no JSON fields required!)*.
+4. *(Optional)* Add **Get Dictionary Value** (key: `message`) → **Show Notification** (`Dictionary Value`) for instant confirmation.
+5. **Fastest ways to trigger:**
+   - Say **"Hey Siri, Odoo Brain Note"** (handsfree in the car)
+   - Bind to your iPhone **Action Button** (*Settings → Action Button → Shortcut*)
+   - Add to your **Lock Screen** or **Home Screen**
+
+---
+
+## Hosting: Self-hosted (Railway / Docker) vs. Managed
+
+You do **not** need to set up or maintain a Linux server. Because the worker connects to Odoo via the official `/json/2` API (works on **Odoo Online, Odoo.sh, and self-hosted Odoo 19 & 20**), you can deploy the included `Dockerfile` directly from GitHub onto **Railway (EU West)**, Render, or Fly.io in ~5 minutes.
+
+Prefer not to manage hosting, API keys, or Odoo Knowledge/Documents setup yourself? [FID Finance](https://www.fidfinance.nl) builds and manages Odoo + AI workflows for growing businesses in the EU.
+
+---
+
 ## Security & privacy notes
 
 - **No training on client data:** works cleanly with EU-hosted Langdock or commercial Anthropic API terms.
