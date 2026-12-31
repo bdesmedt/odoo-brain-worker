@@ -9,7 +9,7 @@ function parseJsonSafe(raw) {
   }
 }
 
-export async function callAi({ system, prompt, maxTokens = 3500, tool = null }) {
+export async function callAi({ system, prompt, images = [], maxTokens = 3500, tool = null }) {
   const langdockKey = process.env.LANGDOCK_API_KEY;
   const anthropicKey = process.env.ANTHROPIC_API_KEY;
 
@@ -27,13 +27,28 @@ export async function callAi({ system, prompt, maxTokens = 3500, tool = null }) 
     ? [process.env.LANGDOCK_MODEL, 'claude-sonnet-4-6', 'claude-sonnet-5-6', 'claude-haiku-4-5'].filter(Boolean)
     : [process.env.ANTHROPIC_MODEL, 'claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219'].filter(Boolean);
 
+  const userContent =
+    Array.isArray(images) && images.length > 0
+      ? [
+          ...images.slice(0, 4).map((img) => ({
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: img.media_type,
+              data: img.data
+            }
+          })),
+          { type: 'text', text: prompt }
+        ]
+      : prompt;
+
   let lastErr = null;
   for (const model of candidateModels) {
     const body = {
       model,
       max_tokens: maxTokens,
       system,
-      messages: [{ role: 'user', content: prompt }]
+      messages: [{ role: 'user', content: userContent }]
     };
     if (tool) {
       body.tools = [tool];
@@ -156,6 +171,7 @@ export async function extractInboxProposal({
   playbookCategories = [],
   internalDocFolders = [],
   hasAttachments,
+  images = [],
   teamMembers = [],
   saleProducts = [],
   defaultAuthor = 'Team'
@@ -170,8 +186,9 @@ export async function extractInboxProposal({
   const internalFolderList = internalDocFolders.map((f) => f.name).join(', ') || 'General';
 
   const system = `You are an Odoo knowledge & document assistant. Write all human-readable output in ${lang}.
-Analyze the forwarded email or quick note (plus any PDF/Excel/Word attachments) and prepare one clean, factual validation proposal for a human reviewer in Odoo.
+Analyze the forwarded email or quick note (plus any PDF, Excel, or image/screenshot attachments such as WhatsApp messages, chats, invoices, or notes) and prepare one clean, factual validation proposal for a human reviewer in Odoo.
 Strip greetings, signatures, and noise. Never invent facts not present in the source.
+When images/screenshots are attached (e.g. a WhatsApp chat print), carefully read ALL text, senders, dates, amounts, decisions, and requested follow-up actions directly from the image(s). A screenshot containing a real client agreement, question, or decision should normally use "APPEND" (not "DOCS_ONLY").
 
 1. Choose "target_code" EXACTLY from the catalog:
    - "INTERNAL" for internal company matters (office lease, company insurance, HR, IT, internal suppliers).
@@ -197,7 +214,8 @@ Strip greetings, signatures, and noise. Never invent facts not present in the so
 
   const resp = await callAi({
     system,
-    prompt: `Available targets:\n${catalogLines}\n\nTeam members:\n${teamLines || '- (none)'}\n\nSale products:\n${productLines || '- (none)'}\n\nToday: ${new Date().toISOString().slice(0, 10)}\nAuthor: ${defaultAuthor}\nSubject: ${subject || '(none)'}\nHas attachments: ${hasAttachments ? 'yes' : 'no'}\n\nInput:\n${rawText.slice(0, 18000)}`,
+    prompt: `Available targets:\n${catalogLines}\n\nTeam members:\n${teamLines || '- (none)'}\n\nSale products:\n${productLines || '- (none)'}\n\nToday: ${new Date().toISOString().slice(0, 10)}\nAuthor: ${defaultAuthor}\nSubject: ${subject || '(none)'}\nHas attachments: ${hasAttachments ? 'yes' : 'no'}\nAttached images (Vision): ${images.length}\n\nInput:\n${rawText.slice(0, 18000)}`,
+    images,
     maxTokens: 3500,
     tool: PROPOSAL_TOOL
   });

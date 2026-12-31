@@ -201,13 +201,71 @@ function prependDatedSection(existingBody = '', newBlockHtml = '') {
   return `${newBlockHtml}\n${html}`;
 }
 
-// ---------- ATTACHMENT EXTRACTION (PDF, EXCEL, WORD, ETC.) ----------
-function isSignatureImage(att) {
+// ---------- ATTACHMENT EXTRACTION (PDF, EXCEL, IMAGES / SCREENSHOTS) ----------
+function detectImageMime(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return 'image/gif';
+  if (
+    buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
+    buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+function getImageDimensions(buf, mime) {
+  if (!buf) return null;
+  try {
+    if (mime === 'image/png' && buf.length >= 24) {
+      return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    }
+    if (mime === 'image/gif' && buf.length >= 10) {
+      return { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
+    }
+    if (mime === 'image/jpeg' && buf.length >= 16) {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const marker = buf[i + 1];
+        if (marker === 0xd9 || marker === 0xda) break;
+        const isSof =
+          (marker >= 0xc0 && marker <= 0xc3) ||
+          (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) ||
+          (marker >= 0xcd && marker <= 0xcf);
+        if (isSof) return { w: buf.readUInt16BE(i + 7), h: buf.readUInt16BE(i + 5) };
+        const len = buf.readUInt16BE(i + 2);
+        if (len < 2) break;
+        i += 2 + len;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function isSignatureImage(att, buf = null) {
   const name = String(att.name || '').toLowerCase();
-  const mime = String(att.mimetype || '').toLowerCase();
+  const declaredMime = String(att.mimetype || '').toLowerCase();
+  const detectedMime = buf ? detectImageMime(buf) : null;
+  const mime = detectedMime || declaredMime;
   if (!mime.startsWith('image/')) return false;
-  if (/^(image\d*|outlook-|logo|icon|banner)[\w.-]*\.(png|jpe?g|gif|webp)$/.test(name)) return true;
-  if ((att.file_size || 0) < 80_000) return true;
+
+  const size = buf ? buf.length : att.file_size || 0;
+  const dims = buf ? getImageDimensions(buf, detectedMime) : null;
+
+  if (/^(outlook-|logo|icon|banner|signature)[\w.-]*\.(png|jpe?g|gif|webp)$/.test(name)) return true;
+  if (dims && (dims.w < 140 || dims.h < 100 || (dims.w / dims.h > 4 && dims.h < 180))) return true;
+
+  if (/(screenshot|screen\s*shot|schermafbeelding|whatsapp|photo|foto|pxl_|img_\d)/i.test(name)) {
+    return size < 12_000;
+  }
+  if (/^(image\d*|img\d*)\.(png|jpe?g|gif|webp)$/.test(name)) return size < 60_000;
+  if (size < 40_000) return true;
   return false;
 }
 
@@ -244,7 +302,12 @@ async function fetchTaskAttachments(taskId) {
   );
   return all
     .map((att) => ({ ...att, datas: normalizeBase64(att.datas) }))
-    .filter((att) => att.datas && !isSignatureImage(att));
+    .filter((att) => {
+      if (!att.datas) return false;
+      const isImg = String(att.mimetype || '').toLowerCase().startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(att.name || '');
+      const buf = isImg ? Buffer.from(att.datas, 'base64') : null;
+      return !isSignatureImage(att, buf);
+    });
 }
 
 // ---------- DYNAMIC ODOO METADATA CACHES ----------
@@ -503,14 +566,23 @@ async function prepareProposals() {
       const attachments = await fetchTaskAttachments(task.id);
 
       const attSections = [];
+      const visionImages = [];
       for (const att of attachments) {
         const buf = Buffer.from(att.datas, 'base64');
         try {
+          const detectedImageMime = detectImageMime(buf);
           if (att.mimetype === 'application/pdf' || /\.pdf$/i.test(att.name || '')) {
             const { text: pages } = await extractText(new Uint8Array(buf), { mergePages: false });
             attSections.push(`[PDF: ${att.name}]\n${(Array.isArray(pages) ? pages : [String(pages || '')]).join('\n\n').slice(0, 8000)}`);
           } else if (isExcelAttachment(att)) {
             attSections.push(`[EXCEL: ${att.name}]\n${extractExcelPreview(buf, att.name)}`);
+          } else if (detectedImageMime) {
+            if (visionImages.length < 4 && buf.length <= 4_500_000) {
+              visionImages.push({ name: att.name, media_type: detectedImageMime, data: buf.toString('base64') });
+              attSections.push(`[IMAGE / SCREENSHOT: ${att.name} (${detectedImageMime}) — read all text, senders, amounts, dates, and decisions directly from the attached image]`);
+            } else {
+              attSections.push(`[IMAGE: ${att.name} (${detectedImageMime}, skipped: too large or max 4 images reached)]`);
+            }
           } else {
             attSections.push(`[ATTACHMENT: ${att.name}]`);
           }
@@ -527,6 +599,7 @@ async function prepareProposals() {
         playbookCategories: meta.playbooks,
         internalDocFolders: meta.internalDocs,
         hasAttachments: attachments.length > 0,
+        images: visionImages,
         teamMembers: meta.users,
         saleProducts: meta.products,
         defaultAuthor
@@ -924,35 +997,62 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     try {
-      const raw = await readBody(req);
+      const raw = await readBody(req, 12_000_000);
       let text = '';
       let author = 'Team';
       let title = '';
+      let incomingAttachments = [];
       const ct = String(req.headers['content-type'] || '').toLowerCase();
       if (ct.includes('application/json') || raw.trim().startsWith('{')) {
         const parsed = JSON.parse(raw || '{}');
         text = String(parsed.text || parsed.note || parsed.content || '').trim();
         author = String(parsed.author || 'Team').trim();
         title = String(parsed.title || '').trim();
+        if (Array.isArray(parsed.attachments)) {
+          incomingAttachments = parsed.attachments
+            .filter((a) => a && typeof a.data === 'string' && a.data.length > 20)
+            .slice(0, 4);
+        }
       } else {
         text = raw.trim();
       }
-      if (!text) {
+      if (!text && incomingAttachments.length === 0) {
         res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: 'Empty note' }));
+        res.end(JSON.stringify({ ok: false, error: 'Empty note and no image provided' }));
         return;
       }
-      const taskTitle = title || `Note (${author}): ${text.replace(/\s+/g, ' ').slice(0, 65)}`;
+      const taskTitle =
+        title ||
+        (text
+          ? `Note (${author}): ${text.replace(/\s+/g, ' ').slice(0, 65)}`
+          : `Screenshot (${author}): ${incomingAttachments[0]?.name || 'image'}`);
       const ids = await createRecords('project.task', {
         name: taskTitle,
         project_id: INBOX_PROJECT_ID,
         stage_id: STAGES.inbox,
-        description: `<p><strong>Quick note</strong> — ${escapeHtml(author)} (${new Date().toISOString().slice(0, 16).replace('T', ' ')})</p><p>${escapeHtml(text).replace(/\n/g, '<br/>')}</p>`
+        description: `<p><strong>Quick note</strong> — ${escapeHtml(author)} (${new Date().toISOString().slice(0, 16).replace('T', ' ')})</p>${
+          text ? `<p>${escapeHtml(text).replace(/\n/g, '<br/>')}</p>` : '<p><em>Image / screenshot attached without extra text.</em></p>'
+        }`
       });
       const taskId = Array.isArray(ids) ? ids[0] : ids;
+      for (let i = 0; i < incomingAttachments.length; i++) {
+        const att = incomingAttachments[i];
+        const cleanBase64 = String(att.data).replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+        const buf = Buffer.from(cleanBase64, 'base64');
+        const mime = detectImageMime(buf) || att.mimetype || 'image/jpeg';
+        const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+        const safeName = String(att.name || `Screenshot_${Date.now()}_${i + 1}.${ext}`).slice(0, 120);
+        await createRecords('ir.attachment', {
+          name: safeName,
+          datas: cleanBase64,
+          mimetype: mime,
+          res_model: 'project.task',
+          res_id: taskId
+        });
+      }
       setImmediate(() => runCycle());
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, task_id: taskId, task_url: `${getOdooUrl()}/odoo/project/${INBOX_PROJECT_ID}/tasks/${taskId}`, message: `Note #${taskId} received! Preparing proposal in Odoo.` }));
+      res.end(JSON.stringify({ ok: true, task_id: taskId, task_url: `${getOdooUrl()}/odoo/project/${INBOX_PROJECT_ID}/tasks/${taskId}`, message: `Received (#${taskId}${incomingAttachments.length ? `, ${incomingAttachments.length} image(s)` : ''})! Preparing proposal in Odoo.` }));
     } catch (err) {
       res.writeHead(400, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));

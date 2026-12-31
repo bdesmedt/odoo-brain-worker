@@ -36,6 +36,12 @@ export function renderMobileAppHtml() {
     .status a { color:inherit; font-weight:650; }
     .muted { font-size:12.5px; color:var(--muted); margin:6px 0 0; }
     .hidden { display:none !important; }
+    .upload-box { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+    .upload-label { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1.5px dashed #94a3b8; border-radius:10px; padding:10px 12px; font-size:13.5px; font-weight:600; color:var(--navy); background:#f8fafc; cursor:pointer; }
+    .thumbs { display:flex; gap:8px; flex-wrap:wrap; }
+    .thumb { position:relative; width:72px; height:72px; border-radius:8px; overflow:hidden; border:1px solid var(--border); }
+    .thumb img { width:100%; height:100%; object-fit:cover; }
+    .thumb button { position:absolute; top:2px; right:2px; width:20px; height:20px; border:none; border-radius:999px; background:rgba(15,34,61,.85); color:#fff; font-size:12px; line-height:1; cursor:pointer; }
   </style>
 </head>
 <body>
@@ -72,6 +78,11 @@ export function renderMobileAppHtml() {
         <button type="button" class="chip" data-prefix="Create task for ">+ Task</button>
         <button type="button" class="chip" data-prefix="Remind me on ">+ Reminder</button>
         <button type="button" class="chip" data-prefix="Playbook / Odoo tip: ">+ Playbook</button>
+      </div>
+      <div class="upload-box">
+        <label class="upload-label" for="img-input">📷 Attach screenshot / WhatsApp print (optional)</label>
+        <input id="img-input" type="file" accept="image/*" multiple class="hidden" />
+        <div id="thumbs" class="thumbs"></div>
       </div>
       <button type="button" id="send-btn" class="btn btn-primary" style="margin-top:14px;">Send to Odoo Brain</button>
       <p class="muted">Tip: add this page to your Home Screen in Safari or Chrome for 1-tap access.</p>
@@ -141,12 +152,64 @@ export function renderMobileAppHtml() {
       };
     }
 
+    let attachedImages = [];
+    function renderThumbs() {
+      const wrap = $('#thumbs');
+      wrap.innerHTML = '';
+      attachedImages.forEach((img, idx) => {
+        const div = document.createElement('div');
+        div.className = 'thumb';
+        div.innerHTML = '<img src="' + img.preview + '" alt="" /><button type="button" aria-label="Remove">×</button>';
+        div.querySelector('button').onclick = () => { attachedImages.splice(idx, 1); renderThumbs(); };
+        wrap.appendChild(div);
+      });
+    }
+
+    function compressImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read image'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Invalid image'));
+          img.onload = () => {
+            const maxDim = 1600;
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+              const scale = maxDim / Math.max(w, h);
+              w = Math.round(w * scale);
+              h = Math.round(h * scale);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+            const baseName = (file.name || 'Screenshot.jpg').replace(/\.[^.]+$/, '') + '.jpg';
+            resolve({ name: baseName, mimetype: 'image/jpeg', data: dataUrl.split(',')[1], preview: dataUrl });
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    $('#img-input').onchange = async (e) => {
+      const files = Array.from(e.target.files || []).slice(0, 4 - attachedImages.length);
+      for (const f of files) {
+        try { attachedImages.push(await compressImageFile(f)); }
+        catch (err) { showStatus('⚠️ ' + err.message, 'err'); }
+      }
+      e.target.value = '';
+      renderThumbs();
+    };
+
     $('#send-btn').onclick = async () => {
       const token = (localStorage.getItem('odoo_brain_token') || $('#token').value).trim();
       const author = (localStorage.getItem('odoo_brain_author') || $('#author').value || 'Team').trim();
       const text = $('#note-text').value.trim();
       if (!token) { $('#settings-card').classList.remove('hidden'); return showStatus('Enter your access token first.', 'err'); }
-      if (!text) return showStatus('Dictate or type a note first.', 'err');
+      if (!text && attachedImages.length === 0) return showStatus('Dictate/type a note or attach an image first.', 'err');
 
       const btn = $('#send-btn');
       btn.disabled = true;
@@ -155,11 +218,17 @@ export function renderMobileAppHtml() {
         const res = await fetch('/note', {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-brain-token': token },
-          body: JSON.stringify({ text, author })
+          body: JSON.stringify({
+            text,
+            author,
+            attachments: attachedImages.map(({ name, mimetype, data }) => ({ name, mimetype, data }))
+          })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Failed to send');
         $('#note-text').value = '';
+        attachedImages = [];
+        renderThumbs();
         showStatus('✅ ' + data.message + ' <a href="' + data.task_url + '" target="_blank" rel="noopener">Open in Odoo</a>', 'ok');
       } catch (err) {
         showStatus('⚠️ ' + err.message, 'err');
