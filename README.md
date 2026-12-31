@@ -12,11 +12,11 @@ Most company knowledge gets trapped in email threads, PDF contracts, Excel sheet
 
 ```mermaid
 flowchart LR
-    IN1["Forward Email<br/>(PDF / Excel / Word)"] --> INBOX["Odoo Project Kanban<br/>📥 Inbox"]
-    IN2["Mobile Note (/app)<br/>or iPhone Shortcut"] --> INBOX
+    IN1["Forward Email<br/>(PDF / Excel / Screenshots)"] --> INBOX["Odoo Project Kanban<br/>📥 Inbox"]
+    IN2["Mobile Note & Photos (/app)<br/>or iPhone Shortcut"] --> INBOX
     IN3["Tag 'To Brain'<br/>in another Project"] --> INBOX
 
-    INBOX --> AI["AI Worker (Claude / Langdock EU)<br/>Reads PDFs & Excels, detects client,<br/>checks conflicts, drafts actions"]
+    INBOX --> AI["AI Worker (Claude Vision / Langdock EU)<br/>Reads PDFs, Excels & WhatsApp screenshots,<br/>detects client, checks conflicts, drafts actions"]
     AI --> REV["👀 Review<br/>(nothing written yet!)"]
     REV -->|1-tap approve| APP["✅ Approved / 📁 Documents Only"]
     APP --> OUT1["Odoo Knowledge<br/>(Append newest-first or New Article)"]
@@ -28,7 +28,7 @@ flowchart LR
 
 - **No extra tool to learn:** colleagues validate everything right inside an **Odoo Project Kanban** (desktop or mobile).
 - **Human-in-the-loop by design:** nothing is ever saved to a client folder, Knowledge article, or Sales Quotation until a human drags/taps **✅ Approved** (or **📁 Documents Only**).
-- **Reads real attachments:** extracts text from **PDFs** (`unpdf`) and sheets/totals from **Excel & CSV** (`xlsx`), while automatically filtering out email signature images.
+- **Reads real attachments & screenshots (Vision):** extracts text from **PDFs** (`unpdf`), sheets/totals from **Excel & CSV** (`xlsx`), and reads **screenshots & photos** (e.g., WhatsApp chats, receipts, handwritten notes) directly via Claude Vision — while automatically filtering out email signature logos and icons.
 - **Prevents Knowledge clutter (3 smart actions):**
   - `Brain: Append` — prepends a clean, dated entry (newest on top) to an existing page (e.g. `90 Decisions & Notes`), keeping client profiles clean.
   - `Brain: Documents Only` (or 1-tap stage `📁 Documents Only`) — archives files in Odoo Documents without touching Knowledge.
@@ -76,15 +76,15 @@ npm start
 Or deploy the included `Dockerfile` directly on **Railway (EU West)**, DigitalOcean App Platform, Fly.io, or any Docker host.
 
 - `GET /health` — JSON healthcheck & live cycle stats
-- `GET /app` — mobile quick-note page (iOS Safari / Android Chrome → Add to Home Screen)
-- `POST /note` — authenticated endpoint (`x-brain-token: <NOTE_API_TOKEN>`) accepting JSON (`{ text, author }`) or plain text
+- `GET /app` — mobile quick-note & screenshot upload page (iOS Safari / Android Chrome → Add to Home Screen)
+- `POST /note` — authenticated endpoint (`x-brain-token: <NOTE_API_TOKEN>`) accepting JSON (`{ text, author, attachments }`) or plain text
 
 ---
 
 ## Mobile capture: iPhone Shortcut (1-tap / Siri) & Android/iOS `/app`
 
 ### Option A — Works on both Android & iPhone (zero setup)
-Open `https://<your-worker-url>/app` in **Chrome (Android)** or **Safari (iPhone)**, tap **Add to Home Screen**, enter your name and `NOTE_API_TOKEN` once, and dictate or type notes straight into your Odoo Brain Inbox.
+Open `https://<your-worker-url>/app` in **Chrome (Android)** or **Safari (iPhone)**, tap **Add to Home Screen**, enter your name and `NOTE_API_TOKEN` once, and dictate/type notes or attach **WhatsApp screenshots / photos** straight into your Odoo Brain Inbox.
 
 ### Option B — Native iPhone Shortcut (handsfree with Siri or Action Button)
 Dictate notes in 1 second from your Lock Screen, iPhone Action Button, or handsfree in the car (*"Hey Siri, Odoo Brain Note"*):
