@@ -961,18 +961,39 @@ function verifyNoteToken(req) {
   try { return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected)); } catch { return false; }
 }
 
-function readBody(req, maxBytes = 256_000) {
+function readBodyBuffer(req, maxBytes = 18_000_000) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     req.on('data', (c) => {
       total += c.length;
-      if (total > maxBytes) { req.destroy(); reject(new Error('Body too large')); return; }
+      if (total > maxBytes) { req.destroy(); reject(new Error('Body too large (max 18 MB)')); return; }
       chunks.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
+}
+
+function inferMimeAndExt(buf, declaredMime = '', filename = '') {
+  const imgMime = detectImageMime(buf);
+  if (imgMime) {
+    const ext = imgMime === 'image/png' ? 'png' : imgMime === 'image/webp' ? 'webp' : imgMime === 'image/gif' ? 'gif' : 'jpg';
+    return { mime: imgMime, ext };
+  }
+  if (buf && buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-') {
+    return { mime: 'application/pdf', ext: 'pdf' };
+  }
+  const lowName = String(filename || '').toLowerCase();
+  if (/\.xlsx$/.test(lowName)) return { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' };
+  if (/\.xls$/.test(lowName)) return { mime: 'application/vnd.ms-excel', ext: 'xls' };
+  if (/\.csv$/.test(lowName)) return { mime: 'text/csv', ext: 'csv' };
+  if (/\.docx$/.test(lowName)) return { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' };
+  if (/\.doc$/.test(lowName)) return { mime: 'application/msword', ext: 'doc' };
+  if (/\.txt$/.test(lowName)) return { mime: 'text/plain', ext: 'txt' };
+  const cleanDecl = String(declaredMime || '').split(';')[0].trim().toLowerCase();
+  const extFromName = lowName.match(/\.([a-z0-9]{2,5})$/)?.[1] || 'bin';
+  return { mime: cleanDecl || 'application/octet-stream', ext: extFromName };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -997,54 +1018,89 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     try {
-      const raw = await readBody(req, 12_000_000);
+      const rawBuf = await readBodyBuffer(req, 18_000_000);
       let text = '';
-      let author = 'Team';
+      let author = String(req.headers['x-brain-author'] || 'Team').trim() || 'Team';
       let title = '';
       let incomingAttachments = [];
-      const ct = String(req.headers['content-type'] || '').toLowerCase();
-      if (ct.includes('application/json') || raw.trim().startsWith('{')) {
-        const parsed = JSON.parse(raw || '{}');
-        text = String(parsed.text || parsed.note || parsed.content || '').trim();
-        author = String(parsed.author || 'Team').trim();
-        title = String(parsed.title || '').trim();
-        if (Array.isArray(parsed.attachments)) {
-          incomingAttachments = parsed.attachments
-            .filter((a) => a && typeof a.data === 'string' && a.data.length > 20)
-            .slice(0, 4);
+      const rawCt = String(req.headers['content-type'] || '');
+      const ct = rawCt.toLowerCase();
+
+      if (ct.includes('multipart/form-data')) {
+        const fd = await new Response(rawBuf, { headers: { 'content-type': rawCt } }).formData();
+        const textParts = [];
+        for (const [key, val] of fd.entries()) {
+          if (typeof val === 'string') {
+            const k = key.toLowerCase();
+            if (k === 'author') author = val.trim() || author;
+            else if (k === 'title') title = val.trim();
+            else if (val.trim()) textParts.push(val.trim());
+          } else if (val && typeof val.arrayBuffer === 'function' && incomingAttachments.length < 6) {
+            const fBuf = Buffer.from(await val.arrayBuffer());
+            if (fBuf.length > 0) incomingAttachments.push({ name: val.name || '', mimetype: val.type || '', buf: fBuf });
+          }
         }
+        text = textParts.join('\n').trim();
+      } else if (
+        ct.startsWith('image/') ||
+        ct.startsWith('application/pdf') ||
+        ct.includes('spreadsheet') ||
+        ct.includes('excel') ||
+        ct.includes('wordprocessing') ||
+        ct.startsWith('application/octet-stream')
+      ) {
+        text = String(req.headers['x-brain-text'] || '').trim();
+        const hdrName = String(req.headers['x-brain-filename'] || '').trim();
+        if (rawBuf.length > 0) incomingAttachments.push({ name: hdrName, mimetype: ct.split(';')[0].trim(), buf: rawBuf });
       } else {
-        text = raw.trim();
+        const rawStr = rawBuf.toString('utf8');
+        if (ct.includes('application/json') || rawStr.trim().startsWith('{')) {
+          const parsed = JSON.parse(rawStr || '{}');
+          text = String(parsed.text || parsed.note || parsed.content || '').trim();
+          author = String(parsed.author || author).trim();
+          title = String(parsed.title || '').trim();
+          if (Array.isArray(parsed.attachments)) {
+            for (const a of parsed.attachments.slice(0, 6)) {
+              if (!a || typeof a.data !== 'string' || a.data.length <= 20) continue;
+              const cleanB64 = String(a.data).replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+              const fBuf = Buffer.from(cleanB64, 'base64');
+              if (fBuf.length > 0) incomingAttachments.push({ name: a.name || '', mimetype: a.mimetype || '', buf: fBuf });
+            }
+          }
+        } else {
+          text = rawStr.trim();
+        }
       }
+
       if (!text && incomingAttachments.length === 0) {
         res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: 'Empty note and no image provided' }));
+        res.end(JSON.stringify({ ok: false, error: 'Empty note and no attachment provided' }));
         return;
       }
+      const firstFileName = incomingAttachments[0]?.name || 'file';
       const taskTitle =
         title ||
         (text
           ? `Note (${author}): ${text.replace(/\s+/g, ' ').slice(0, 65)}`
-          : `Screenshot (${author}): ${incomingAttachments[0]?.name || 'image'}`);
+          : `Upload (${author}): ${firstFileName.slice(0, 65)}`);
       const ids = await createRecords('project.task', {
         name: taskTitle,
         project_id: INBOX_PROJECT_ID,
         stage_id: STAGES.inbox,
         description: `<p><strong>Quick note</strong> — ${escapeHtml(author)} (${new Date().toISOString().slice(0, 16).replace('T', ' ')})</p>${
-          text ? `<p>${escapeHtml(text).replace(/\n/g, '<br/>')}</p>` : '<p><em>Image / screenshot attached without extra text.</em></p>'
+          text ? `<p>${escapeHtml(text).replace(/\n/g, '<br/>')}</p>` : '<p><em>File / screenshot attached without extra text.</em></p>'
         }`
       });
       const taskId = Array.isArray(ids) ? ids[0] : ids;
       for (let i = 0; i < incomingAttachments.length; i++) {
         const att = incomingAttachments[i];
-        const cleanBase64 = String(att.data).replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
-        const buf = Buffer.from(cleanBase64, 'base64');
-        const mime = detectImageMime(buf) || att.mimetype || 'image/jpeg';
-        const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
-        const safeName = String(att.name || `Screenshot_${Date.now()}_${i + 1}.${ext}`).slice(0, 120);
+        const { mime, ext } = inferMimeAndExt(att.buf, att.mimetype, att.name);
+        const fallbackBase = mime.startsWith('image/') ? 'Screenshot' : 'File';
+        const rawName = String(att.name || '').trim();
+        const safeName = (rawName && rawName !== 'blob' ? rawName : `${fallbackBase}_${Date.now()}_${i + 1}.${ext}`).slice(0, 120);
         await createRecords('ir.attachment', {
           name: safeName,
-          datas: cleanBase64,
+          datas: att.buf.toString('base64'),
           mimetype: mime,
           res_model: 'project.task',
           res_id: taskId
@@ -1052,7 +1108,7 @@ const server = http.createServer(async (req, res) => {
       }
       setImmediate(() => runCycle());
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, task_id: taskId, task_url: `${getOdooUrl()}/odoo/project/${INBOX_PROJECT_ID}/tasks/${taskId}`, message: `Received (#${taskId}${incomingAttachments.length ? `, ${incomingAttachments.length} image(s)` : ''})! Preparing proposal in Odoo.` }));
+      res.end(JSON.stringify({ ok: true, task_id: taskId, task_url: `${getOdooUrl()}/odoo/project/${INBOX_PROJECT_ID}/tasks/${taskId}`, message: `Received (#${taskId}${incomingAttachments.length ? `, ${incomingAttachments.length} attachment(s)` : ''})! Preparing proposal in Odoo.` }));
     } catch (err) {
       res.writeHead(400, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
